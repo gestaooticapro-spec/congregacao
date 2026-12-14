@@ -7,6 +7,7 @@ import { createTerritory } from '@/app/actions/territorios.actions'
 import { useRouter } from 'next/navigation'
 import PageHeader from '@/components/PageHeader'
 import { RotateCcw, Save } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 type Quadra = {
     id: number
@@ -56,12 +57,16 @@ export default function NovoTerritorioPage() {
             formData.append('imagem', imagem)
             formData.append('configuracao', JSON.stringify(configuracao))
 
-            const result = await createTerritory(formData)
+            const result = await createTerritory(formData) as { error?: string; id?: string }
 
             if (result.error) {
                 alert(result.error)
+            } else if (result.id) {
+                // Continua a edição do território recém-criado em vez de sair da tela.
+                // (Ficar em /novo permitiria criar duplicatas ao salvar de novo.)
+                toast.success('Território criado! Continue editando abaixo.')
+                router.replace(`/admin/territorios/${result.id}/editar`)
             } else {
-                alert('Território criado com sucesso!')
                 router.push('/admin/territorios')
             }
         } catch (error: any) {

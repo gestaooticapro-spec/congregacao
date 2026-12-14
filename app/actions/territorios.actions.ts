@@ -38,7 +38,7 @@ export async function createTerritory(formData: FormData) {
         .getPublicUrl(filePath)
 
     // 2. Save Territory
-    const { error } = await supabase
+    const { data: criado, error } = await supabase
         .from('territorios')
         .insert({
             nome,
@@ -47,14 +47,16 @@ export async function createTerritory(formData: FormData) {
             configuracao: JSON.parse(configuracao),
             mapa_config: mapaConfigRaw ? JSON.parse(mapaConfigRaw) : null,
         })
+        .select('id')
+        .single()
 
-    if (error) {
+    if (error || !criado) {
         console.error('Error creating territory:', error)
-        return { error: 'Erro ao criar território: ' + error.message }
+        return { error: 'Erro ao criar território: ' + (error?.message || 'desconhecido') }
     }
 
     revalidatePath('/territorios')
-    return { success: true }
+    return { success: true, id: criado.id }
 }
 
 export async function updateTerritory(formData: FormData) {
@@ -117,7 +119,7 @@ export async function updateTerritory(formData: FormData) {
 
     revalidatePath('/territorios')
     revalidatePath(`/territorios/${id}`)
-    return { success: true }
+    return { success: true, imagem_url: finalImageUrl }
 }
 
 export async function getTerritory(id: string) {

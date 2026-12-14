@@ -1006,6 +1006,7 @@ export interface Database {
           is_pioneiro_auxiliar: boolean | null
           qualificacao_no_relatorio: 'PUBLICADOR' | 'PIONEIRO_REGULAR' | 'PIONEIRO_AUXILIAR' | null
           membro_ativo_no_relatorio: boolean | null
+          reenvio_permitido: boolean
           horas_abono: number | null
           criado_em: string
           atualizado_em: string
@@ -1020,6 +1021,7 @@ export interface Database {
           is_pioneiro_auxiliar?: boolean | null
           qualificacao_no_relatorio?: 'PUBLICADOR' | 'PIONEIRO_REGULAR' | 'PIONEIRO_AUXILIAR' | null
           membro_ativo_no_relatorio?: boolean | null
+          reenvio_permitido?: boolean
           horas_abono?: number | null
           criado_em?: string
           atualizado_em?: string
@@ -1034,6 +1036,7 @@ export interface Database {
           is_pioneiro_auxiliar?: boolean | null
           qualificacao_no_relatorio?: 'PUBLICADOR' | 'PIONEIRO_REGULAR' | 'PIONEIRO_AUXILIAR' | null
           membro_ativo_no_relatorio?: boolean | null
+          reenvio_permitido?: boolean
           horas_abono?: number | null
           criado_em?: string
           atualizado_em?: string
@@ -1204,6 +1207,26 @@ export interface Database {
         Args: {
           p_membro_id: string
           p_mes: string
+        }
+        Returns: boolean
+      }
+      status_relatorio_viamembro: {
+        Args: {
+          p_membro_id: string
+          p_mes: string
+        }
+        Returns: {
+          enviado: boolean
+          reenvio_permitido: boolean
+          horas: number | null
+          horas_abono: number | null
+          estudos: number | null
+          is_pioneiro_auxiliar: boolean
+        }[]
+      }
+      permitir_reenvio_relatorio: {
+        Args: {
+          p_relatorio_id: string
         }
         Returns: boolean
       }

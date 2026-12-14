@@ -14,6 +14,7 @@ export default function ReportNotificationBanner() {
     const pathname = usePathname()
     const router = useRouter()
     const [visible, setVisible] = useState(false)
+    const [correcaoLiberada, setCorrecaoLiberada] = useState(false)
 
     useEffect(() => {
         let cancelled = false
@@ -32,13 +33,18 @@ export default function ReportNotificationBanner() {
                     return
                 }
 
-                const { data, error } = await supabase.rpc('verificar_relatorio_viamembro', {
+                const { data, error } = await supabase.rpc('status_relatorio_viamembro', {
                     p_membro_id: sessao.id,
                     p_mes: format(startOfMonth(subMonths(new Date(), 1)), 'yyyy-MM-dd')
                 })
 
                 if (!cancelled && !error) {
-                    setVisible(!data)
+                    const status = data?.[0]
+                    const enviado = Boolean(status?.enviado)
+                    const liberado = enviado && Boolean(status?.reenvio_permitido)
+                    setCorrecaoLiberada(liberado)
+                    // Mostra quando ainda não entregou ou quando a secretaria liberou a correção.
+                    setVisible(!enviado || liberado)
                 }
             } catch (error) {
                 console.error('Erro ao verificar aviso de relatório:', error)
@@ -75,8 +81,17 @@ export default function ReportNotificationBanner() {
                     <FileText className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                    <p className="text-sm font-semibold md:text-base">Relatório de serviço pendente</p>
-                    <p className="text-xs text-violet-100 md:text-sm">Relatório mensal pendente. Clique para enviar o relatório do mês anterior.</p>
+                    {correcaoLiberada ? (
+                        <>
+                            <p className="text-sm font-semibold md:text-base">Correção do relatório liberada</p>
+                            <p className="text-xs text-violet-100 md:text-sm">O secretário liberou o reenvio do seu relatório. Clique para corrigir os dados.</p>
+                        </>
+                    ) : (
+                        <>
+                            <p className="text-sm font-semibold md:text-base">Relatório de serviço pendente</p>
+                            <p className="text-xs text-violet-100 md:text-sm">Relatório mensal pendente. Clique para enviar o relatório do mês anterior.</p>
+                        </>
+                    )}
                 </div>
             </div>
         </button>

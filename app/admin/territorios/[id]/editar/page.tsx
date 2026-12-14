@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useRef } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import MapaInterativo from '@/components/territorios/MapaInterativo'
 import EditorMapaGoogle, { type ConfiguracaoMapaGoogle } from '@/components/territorios/EditorMapaGoogle'
 import { getTerritory, updateTerritory } from '@/app/actions/territorios.actions'
 import { useRouter } from 'next/navigation'
 import { MapPinned, Image as ImageIcon } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 type Quadra = {
     id: number
@@ -28,6 +29,7 @@ export default function EditarTerritorioPage({ params }: { params: Promise<{ id:
     const [mapaGoogle, setMapaGoogle] = useState<ConfiguracaoMapaGoogle | null>(null)
     const [tipoMapa, setTipoMapa] = useState<'cartao' | 'google'>('cartao')
     const [loading, setLoading] = useState(true)
+    const fileInputRef = useRef<HTMLInputElement>(null)
 
     useEffect(() => {
         loadTerritory()
@@ -53,6 +55,9 @@ export default function EditarTerritorioPage({ params }: { params: Promise<{ id:
         setConfiguracao((t.configuracao as any) || [])
         const mapaSalvo = (t as any).mapa_config as ConfiguracaoMapaGoogle | null
         setMapaGoogle(mapaSalvo)
+        if (mapaSalvo && ((mapaSalvo.limite?.length ?? 0) > 0 || (mapaSalvo.quadras?.length ?? 0) > 0)) {
+            setTipoMapa('google')
+        }
         setLoading(false)
     }
 
@@ -95,13 +100,16 @@ export default function EditarTerritorioPage({ params }: { params: Promise<{ id:
             formData.append('configuracao', JSON.stringify(configuracao))
             formData.append('mapa_config', mapaGoogle ? JSON.stringify(mapaGoogle) : '')
 
-            const result = await updateTerritory(formData)
+            const result = await updateTerritory(formData) as { error?: string; imagem_url?: string }
 
             if (result.error) {
                 alert(result.error)
             } else {
-                alert('Território atualizado com sucesso!')
-                router.push('/admin/territorios')
+                // Salva e continua na tela: nada de voltar para a lista.
+                toast.success('Alterações salvas! Pode continuar editando.')
+                if (result.imagem_url) setOriginalImageUrl(result.imagem_url)
+                setImagem(null)
+                if (fileInputRef.current) fileInputRef.current.value = ''
             }
         } catch (error: any) {
             console.error('Error:', error)
@@ -152,6 +160,7 @@ export default function EditarTerritorioPage({ params }: { params: Promise<{ id:
                         Alterar Mapa (Opcional)
                     </label>
                     <input
+                        ref={fileInputRef}
                         type="file"
                         accept="image/*"
                         onChange={handleImageChange}

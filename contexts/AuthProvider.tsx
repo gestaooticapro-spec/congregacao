@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const syncIdRef = useRef(0)
     const rolesRef = useRef<PerfilAcesso[]>([])
     const pastoreioRef = useRef(false)
+    const userRef = useRef<User | null>(null)
     const router = useRouter()
 
     useEffect(() => {
@@ -113,7 +114,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const syncId = ++syncIdRef.current
         const nextUser = nextSession?.user ?? null
         const hadRoles = rolesRef.current.length > 0
-        const isBackgroundSync = source !== 'initialize' && source !== 'auth:SIGNED_IN'
+        // O supabase-js reemite SIGNED_IN quando a aba volta a ficar visível (recuperação
+        // de sessão em _recoverAndRefresh). Só tratamos como login de verdade quando o
+        // usuário muda; caso contrário a sincronização roda em segundo plano, sem alterar
+        // o loading. Assim as telas abertas (ex.: editor de territórios) não desmontam e
+        // não perdem dados não salvos ao trocar de aba.
+        const isRealSignIn = source === 'auth:SIGNED_IN' && !!nextUser && nextUser.id !== userRef.current?.id
+        const isBackgroundSync = source !== 'initialize' && !isRealSignIn
 
         logAuth('Sync start', {
             source,
@@ -127,6 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setSession(nextSession)
         setUser(nextUser)
+        userRef.current = nextUser
 
         if (!nextUser) {
             setRoles([])
@@ -137,7 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return
         }
 
-        if (!isBackgroundSync || !hadRoles) setLoading(true)
+        // A renovação de sessão pode acontecer quando a aba volta a ficar visível.
+        // Não esconda/desmonte a página enquanto os perfis são sincronizados em segundo plano.
+        if (!isBackgroundSync) setLoading(true)
 
         try {
             const fetchedAccess = await fetchRolesForUser(nextUser.id, syncId)
@@ -194,6 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logAuth('Sign out requested')
         setSession(null)
         setUser(null)
+        userRef.current = null
         setRoles([])
         setCanAccessPastoreio(false)
         setTerritoryOnly(false)
@@ -256,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (event === 'SIGNED_OUT') {
                 setSession(null)
                 setUser(null)
+                userRef.current = null
                 setRoles([])
                 setCanAccessPastoreio(false)
                 setTerritoryOnly(false)

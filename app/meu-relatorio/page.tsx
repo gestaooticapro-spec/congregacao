@@ -12,7 +12,8 @@ import {
     CheckCircle2,
     LogOut,
     User,
-    Shield
+    Shield,
+    Unlock
 } from 'lucide-react'
 import { format, startOfMonth, subMonths, parseISO } from 'date-fns'
 import { membroSessaoEhPublicador } from '@/lib/membroSessao'
@@ -53,6 +54,7 @@ export default function MeuRelatorioPage() {
     const [estudos, setEstudos] = useState<string>('')
     const [isPioneiroAuxiliar, setIsPioneiroAuxiliar] = useState(false)
     const [relatorioEnviado, setRelatorioEnviado] = useState(false)
+    const [reenvioPermitido, setReenvioPermitido] = useState(false)
     const avisoSemSessaoExibido = useRef(false)
 
     useEffect(() => {
@@ -85,17 +87,36 @@ export default function MeuRelatorioPage() {
                 }
                 setSessao(parsed)
 
-                const { data: jaEnviado, error: relatorioError } = await supabase.rpc('verificar_relatorio_viamembro', {
+                const { data: statusRelatorio, error: relatorioError } = await supabase.rpc('status_relatorio_viamembro', {
                     p_membro_id: parsed.id,
                     p_mes: mes
                 })
 
+                const status = statusRelatorio?.[0]
+                const enviado = Boolean(status?.enviado)
+                const liberado = enviado && Boolean(status?.reenvio_permitido)
+
                 if (!relatorioError) {
-                    setRelatorioEnviado(Boolean(jaEnviado))
+                    setRelatorioEnviado(enviado)
+                    setReenvioPermitido(liberado)
+                }
+
+                if (enviado && liberado && status) {
+                    // Reenvio liberado pela secretaria: pré-carrega os dados já enviados
+                    // para o irmão apenas corrigir o que precisa.
+                    setHoras(status.horas != null ? String(status.horas) : '')
+                    setHorasAbono(status.horas_abono != null ? String(status.horas_abono) : '')
+                    setEstudos(status.estudos != null ? String(status.estudos) : '')
+                    setIsPioneiroAuxiliar(Boolean(status.is_pioneiro_auxiliar))
+                    toast('O secretário liberou o reenvio do seu relatório. Corrija os dados e envie novamente.', {
+                        icon: '🔓',
+                        duration: 5000
+                    })
+                    return
                 }
 
                 // 2. Fetch Logs from Pioneer Panel to use as draft
-                if (parsed.is_pioneiro) {
+                if (parsed.is_pioneiro && !enviado) {
                     if (!parsed.pin) throw new Error('Sessão de pioneiro inválida.')
                     const startOfMonth = mes
                     const endOfMonth = format(new Date(new Date(mes).getFullYear(), new Date(mes).getMonth() + 1, 0), 'yyyy-MM-dd')
@@ -168,11 +189,16 @@ export default function MeuRelatorioPage() {
                 throw new Error(error.message || 'Erro de permissão ou salvamento')
             }
 
+            const eraReenvio = reenvioPermitido
             setRelatorioEnviado(true)
+            setReenvioPermitido(false)
             const mesNome = format(parseISO(mes), 'MMMM', { locale: ptBR })
-            toast.success(`Parabéns! O relatório de ${mesNome} foi enviado com sucesso.`, {
-                duration: 4000
-            })
+            toast.success(
+                eraReenvio
+                    ? `Relatório de ${mesNome} reenviado com sucesso!`
+                    : `Parabéns! O relatório de ${mesNome} foi enviado com sucesso.`,
+                { duration: 4000 }
+            )
             setTimeout(() => {
                 router.push('/')
             }, 3000)
@@ -190,6 +216,8 @@ export default function MeuRelatorioPage() {
     if (!sessao) return null
 
     const mostraHoras = sessao.is_pioneiro || isPioneiroAuxiliar
+    // Após o envio, o relatório fica travado até a secretaria liberar o reenvio.
+    const formBloqueado = relatorioEnviado && !reenvioPermitido
 
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-slate-950 p-4 md:p-8">
@@ -245,6 +273,7 @@ export default function MeuRelatorioPage() {
                             value={mes}
                             onChange={e => {
                                 setRelatorioEnviado(false)
+                                setReenvioPermitido(false)
                                 setMes(e.target.value)
                             }}
                             className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 capitalize"
@@ -253,10 +282,23 @@ export default function MeuRelatorioPage() {
                                 <option key={m.value} value={m.value}>{m.label}</option>
                             ))}
                         </select>
-                        {relatorioEnviado && (
-                            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-900/20 dark:text-emerald-300">
-                                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                <span>Você já enviou seu relatório pra esse mês.</span>
+                        {relatorioEnviado && !reenvioPermitido && (
+                            <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-900/20 dark:text-emerald-300">
+                                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>
+                                    Você já enviou seu relatório pra esse mês. Se precisar corrigir algum dado,
+                                    peça ao secretário para liberar o reenvio.
+                                </span>
+                            </div>
+                        )}
+                        {relatorioEnviado && reenvioPermitido && (
+                            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300">
+                                <Unlock className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>
+                                    <strong>Reenvio liberado!</strong> O secretário permitiu que você reenvie o relatório
+                                    deste mês. Seus dados já enviados estão preenchidos abaixo — corrija o que precisar
+                                    e envie novamente.
+                                </span>
                             </div>
                         )}
                     </div>
@@ -273,6 +315,7 @@ export default function MeuRelatorioPage() {
                                     type="checkbox"
                                     checked={isPioneiroAuxiliar}
                                     onChange={e => setIsPioneiroAuxiliar(e.target.checked)}
+                                    disabled={formBloqueado}
                                     className="sr-only peer"
                                 />
                                 <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-amber-300 dark:peer-focus:ring-amber-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-amber-500"></div>
@@ -294,8 +337,9 @@ export default function MeuRelatorioPage() {
                                     required
                                     value={horas}
                                     onChange={e => setHoras(e.target.value)}
+                                    disabled={formBloqueado}
                                     placeholder="0"
-                                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+                                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
                                 />
                             </div>
                             {sessao.is_pioneiro && (
@@ -308,8 +352,9 @@ export default function MeuRelatorioPage() {
                                         min="0"
                                         value={horasAbono}
                                         onChange={e => setHorasAbono(e.target.value)}
+                                        disabled={formBloqueado}
                                         placeholder="0"
-                                        className="w-full h-12 px-4 rounded-xl border border-purple-200 dark:border-purple-900/50 bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100 placeholder:text-purple-300 focus:ring-2 focus:ring-purple-500 transition-all font-medium"
+                                        className="w-full h-12 px-4 rounded-xl border border-purple-200 dark:border-purple-900/50 bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100 placeholder:text-purple-300 focus:ring-2 focus:ring-purple-500 transition-all font-medium disabled:opacity-60 disabled:cursor-not-allowed"
                                     />
                                 </div>
                             )}
@@ -330,19 +375,25 @@ export default function MeuRelatorioPage() {
                             min="0"
                             value={estudos}
                             onChange={e => setEstudos(e.target.value)}
+                            disabled={formBloqueado}
                             placeholder="0"
-                            className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+                            className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
                         />
                     </div>
 
                     {/* Submit */}
                     <button
                         type="submit"
-                        disabled={isSubmitting}
-                        className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                        disabled={isSubmitting || formBloqueado}
+                        className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {isSubmitting ? (
                             <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                        ) : relatorioEnviado && reenvioPermitido ? (
+                            <>
+                                <Unlock className="w-5 h-5" />
+                                Reenviar Relatório
+                            </>
                         ) : (
                             <>
                                 <CheckCircle2 className="w-5 h-5" />

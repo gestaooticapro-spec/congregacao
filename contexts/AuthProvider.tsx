@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const syncIdRef = useRef(0)
     const rolesRef = useRef<PerfilAcesso[]>([])
     const pastoreioRef = useRef(false)
-    const userRef = useRef<User | null>(null)
+    const resolvedUserIdRef = useRef<string | null>(null)
     const router = useRouter()
 
     useEffect(() => {
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // usuário muda; caso contrário a sincronização roda em segundo plano, sem alterar
         // o loading. Assim as telas abertas (ex.: editor de territórios) não desmontam e
         // não perdem dados não salvos ao trocar de aba.
-        const isRealSignIn = source === 'auth:SIGNED_IN' && !!nextUser && nextUser.id !== userRef.current?.id
+        const isRealSignIn = source === 'auth:SIGNED_IN' && !!nextUser && nextUser.id !== resolvedUserIdRef.current
         const isBackgroundSync = source !== 'initialize' && !isRealSignIn
 
         logAuth('Sync start', {
@@ -134,9 +134,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setSession(nextSession)
         setUser(nextUser)
-        userRef.current = nextUser
 
         if (!nextUser) {
+            resolvedUserIdRef.current = null
             setRoles([])
             setCanAccessPastoreio(false)
             setTerritoryOnly(false)
@@ -147,7 +147,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // A renovação de sessão pode acontecer quando a aba volta a ficar visível.
         // Não esconda/desmonte a página enquanto os perfis são sincronizados em segundo plano.
-        if (!isBackgroundSync) setLoading(true)
+        const needsBlockingLoad = resolvedUserIdRef.current !== nextUser.id
+        if (needsBlockingLoad) {
+            setLoading(true)
+        }
 
         try {
             const fetchedAccess = await fetchRolesForUser(nextUser.id, syncId)
@@ -162,7 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             if (fetchedAccess === null) {
-                if (isBackgroundSync && hadRoles) {
+                if (isBackgroundSync && (hadRoles || resolvedUserIdRef.current === nextUser.id)) {
                     logAuth('Background sync failed, preserving existing roles', {
                         source,
                         syncId,
@@ -171,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     return
                 }
 
+                resolvedUserIdRef.current = null
                 setRoles([])
                 setCanAccessPastoreio(false)
                 setTerritoryOnly(false)
@@ -178,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 return
             }
 
+            resolvedUserIdRef.current = nextUser.id
             setRoles(prevRoles => {
                 const current = prevRoles.join('|')
                 const next = fetchedAccess.roles.join('|')
@@ -202,9 +207,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const signOut = useCallback(async () => {
         logAuth('Sign out requested')
+        resolvedUserIdRef.current = null
         setSession(null)
         setUser(null)
-        userRef.current = null
         setRoles([])
         setCanAccessPastoreio(false)
         setTerritoryOnly(false)
@@ -265,9 +270,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             })
 
             if (event === 'SIGNED_OUT') {
+                resolvedUserIdRef.current = null
                 setSession(null)
                 setUser(null)
-                userRef.current = null
                 setRoles([])
                 setCanAccessPastoreio(false)
                 setTerritoryOnly(false)

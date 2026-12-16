@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation'
 import { checkConflicts, conflictMessage } from '@/lib/conflictCheck'
 import { generateSupportAssignments } from '@/app/actions/autoAssignSupport'
 import { isCivilWeekend } from '@/lib/civilDate'
-import { SUPPORT_ROLES as ROLES } from '@/lib/supportRoles'
+import { SUPPORT_ROLES as ROLES, supportRoleIdsForDate } from '@/lib/supportRoles'
+import { toast } from 'react-hot-toast'
 
 type Membro = Database['public']['Tables']['membros']['Row']
 type DesignacaoSuporte = Database['public']['Tables']['designacoes_suporte']['Row']
@@ -23,11 +24,71 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
     const selectedDateRef = useRef(dateParam)
     const [isNew, setIsNew] = useState(date === 'nova')
 
-    const [loading, setLoading] = useState(true)
+    const [loading, setLoading] = useState(date !== 'nova')
     const [saving, setSaving] = useState(false)
     const [generating, setGenerating] = useState(false)
     const [membros, setMembros] = useState<Membro[]>([])
     const [assignments, setAssignments] = useState<Record<string, string>>({})
+    const [roleWarnings, setRoleWarnings] = useState<Record<string, string[]>>({})
+    const conflictCheckSeqRef = useRef(0)
+
+    const refreshRoleWarnings = async (targetDate: string, targetAssignments: Record<string, string>) => {
+        const seq = ++conflictCheckSeqRef.current
+        if (!targetDate) {
+            setRoleWarnings({})
+            return { warnings: {} as Record<string, string[]>, hadError: false }
+        }
+
+        const validRoleIds = new Set(supportRoleIdsForDate(targetDate))
+        const activeEntries = Object.entries(targetAssignments).filter(
+            ([role, membroId]) => validRoleIds.has(role as any) && Boolean(membroId)
+        )
+
+        let hadError = false
+        const entries = await Promise.all(
+            activeEntries.map(async ([role, membroId]) => {
+                const allConflicts: string[] = []
+
+                // 1. Local Conflict Check (Same Page)
+                Object.entries(targetAssignments)
+                    .filter(([existingRole, existingMemberId]) =>
+                        validRoleIds.has(existingRole as any) &&
+                        existingMemberId === membroId &&
+                        existingRole !== role
+                    )
+                    .forEach(([existingRole]) => {
+                        const roleLabel = ROLES.find(item => item.id === existingRole)?.label || existingRole
+                        allConflicts.push(roleLabel)
+                    })
+
+                // 2. Database Conflict Check (Other Schedules)
+                try {
+                    const dbConflicts = await checkConflicts(targetDate, membroId, {
+                        ignoreSupportRole: role,
+                        ignoreProgramacaoTopLevelRole: role === 'PRESIDENTE' ? 'PRESIDENTE' : undefined,
+                    })
+                    allConflicts.push(...dbConflicts)
+                } catch {
+                    hadError = true
+                }
+
+                return [role, Array.from(new Set(allConflicts))] as const
+            })
+        )
+
+        const nextWarnings: Record<string, string[]> = {}
+        entries.forEach(([role, conflicts]) => {
+            if (conflicts.length > 0) {
+                nextWarnings[role] = conflicts
+            }
+        })
+
+        if (seq === conflictCheckSeqRef.current && selectedDateRef.current === targetDate) {
+            setRoleWarnings(nextWarnings)
+        }
+
+        return { warnings: nextWarnings, hadError }
+    }
 
     useEffect(() => {
         selectedDateRef.current = selectedDate
@@ -66,12 +127,13 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
             })
             if (selectedDateRef.current === date) {
                 setAssignments(newAssignments)
+                void refreshRoleWarnings(date, newAssignments)
             }
 
         } catch (error: any) {
             console.error('Erro ao carregar dados:', error)
             if (selectedDateRef.current === date) {
-                alert('Erro ao carregar dados: ' + (error.message || error))
+                toast.error('Erro ao carregar dados: ' + (error.message || error))
             }
         } finally {
             if (selectedDateRef.current === date) {
@@ -84,62 +146,64 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
         if (nextDate === selectedDate) return
         // Suggestions are valid only for the date used to generate them.
         // Clear them immediately so a previous date can never be saved by accident.
-        setLoading(true)
+        conflictCheckSeqRef.current++
         setAssignments({})
+        setRoleWarnings({})
+        if (!nextDate) {
+            setLoading(false)
+            setSelectedDate('')
+            return
+        }
+        setLoading(true)
         setSelectedDate(nextDate)
     }
 
     const handleAssignmentChange = async (role: string, membroId: string) => {
-        if (membroId) {
-            const allConflicts: string[] = []
-
-            // 1. Local Conflict Check (Same Page)
-            Object.entries(assignments)
-                .filter(([existingRole, existingMemberId]) => existingMemberId === membroId && existingRole !== role)
-                .forEach(([existingRole]) => {
-                    const roleLabel = ROLES.find(item => item.id === existingRole)?.label || existingRole
-                    allConflicts.push(roleLabel)
-                })
-
-            // 2. Database Conflict Check (Other Schedules)
-            try {
-                const dbConflicts = await checkConflicts(selectedDate, membroId, {
-                    ignoreSupportRole: role,
-                    ignoreProgramacaoTopLevelRole: role === 'PRESIDENTE' ? 'PRESIDENTE' : undefined,
-                })
-                allConflicts.push(...dbConflicts)
-            } catch (error: any) {
-                alert(error.message || 'Não foi possível verificar os conflitos desta data.')
-            }
-
-            const uniqueConflicts = Array.from(new Set(allConflicts))
-            if (uniqueConflicts.length > 0) {
-                const memberName = membros.find(member => member.id === membroId)?.nome_completo || 'Este irmão'
-                alert(conflictMessage(memberName, uniqueConflicts))
-            }
-        }
-
-        setAssignments(prev => ({
-            ...prev,
+        const nextAssignments = {
+            ...assignments,
             [role]: membroId
-        }))
+        }
+        setAssignments(nextAssignments)
+
+        const { warnings, hadError } = await refreshRoleWarnings(selectedDate, nextAssignments)
+        if (!membroId) return
+
+        const roleConflicts = warnings[role]
+        if (roleConflicts && roleConflicts.length > 0) {
+            const memberName = membros.find(member => member.id === membroId)?.nome_completo || 'Este irmão'
+            toast(conflictMessage(memberName, roleConflicts), { icon: '⚠️', duration: 6000 })
+        } else if (hadError) {
+            toast('Não foi possível verificar os conflitos desta data. A seleção será mantida; revise manualmente.', { icon: '⚠️', duration: 5000 })
+        }
     }
 
     const handleAutoSuggest = async () => {
-        if (!selectedDate) {
-            alert('Selecione uma data antes de gerar as sugestões.')
+        const targetDate = selectedDate
+        if (!targetDate) {
+            toast.error('Selecione uma data antes de gerar as sugestões.')
             return
         }
 
         setGenerating(true)
         try {
-            const result = await generateSupportAssignments(selectedDate, assignments)
+            const result = await generateSupportAssignments(targetDate, assignments)
             if (!result.success || !result.data) throw new Error(result.error)
+            if (selectedDateRef.current !== targetDate) return
+
             setAssignments(result.data)
-            alert('Sugestões aplicadas. Revise antes de salvar.')
+            void refreshRoleWarnings(targetDate, result.data)
+
+            if (result.unfilledRoles && result.unfilledRoles.length > 0) {
+                toast(
+                    `Sugestões aplicadas. Sem membro livre (sem parte/ausência) para: ${result.unfilledRoles.join(', ')}. Você pode escolher manualmente se necessário.`,
+                    { icon: '⚠️', duration: 7000 }
+                )
+            } else {
+                toast.success('Sugestões aplicadas. Revise antes de salvar.')
+            }
         } catch (error: any) {
             console.error('Erro ao gerar sugestões de apoio:', error)
-            alert('Erro ao gerar sugestões: ' + (error.message || 'Tente novamente.'))
+            toast.error('Erro ao gerar sugestões: ' + (error.message || 'Tente novamente.'))
         } finally {
             setGenerating(false)
         }
@@ -147,7 +211,7 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
 
     const handleSave = async () => {
         if (!selectedDate) {
-            alert('Selecione uma data.')
+            toast.error('Selecione uma data.')
             return
         }
         setSaving(true)
@@ -193,18 +257,18 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
 
             if (saveError) throw saveError
 
-            alert('Escala salva com sucesso!')
+            toast.success('Escala salva com sucesso!')
             router.push('/admin/escalas')
         } catch (error: any) {
             console.error('Erro ao salvar:', error)
-            alert('Erro ao salvar: ' + (error.message || error))
+            toast.error('Erro ao salvar: ' + (error.message || error))
         } finally {
             setSaving(false)
         }
     }
 
-    const getQualifiedMembers = (roleRequired: string) => {
-        return membros.filter(m => (m as any)[roleRequired])
+    const getQualifiedMembers = (roleRequired: string, currentMemberId?: string) => {
+        return membros.filter(m => (m as any)[roleRequired] && (m.ativo !== false || m.id === currentMemberId))
     }
 
     if (loading && !isNew) return <div className="p-8">Carregando...</div>
@@ -238,11 +302,17 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
                         onChange={(e) => handleDateChange(e.target.value)}
                         className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
                     />
+                    {!selectedDate && (
+                        <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                            Selecione a data da reunião para liberar as funções e a Sugestão Automática.
+                        </p>
+                    )}
                 </div>
 
                 <div className="space-y-4">
                     {ROLES.map(role => {
                         if ((role.id === 'PRESIDENTE' || role.id === 'LEITOR_SENTINELA') && !isWknd) return null
+                        const warnings = roleWarnings[role.id] || []
 
                         return (
                             <div key={role.id}>
@@ -252,16 +322,25 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
                                 <select
                                     value={assignments[role.id] || ''}
                                     onChange={(e) => handleAssignmentChange(role.id, e.target.value)}
-                                    disabled={loading || generating || saving}
-                                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
+                                    disabled={!selectedDate || loading || generating || saving}
+                                    className={`w-full p-2 border rounded bg-white dark:bg-gray-800 disabled:opacity-50 ${
+                                        warnings.length > 0
+                                            ? 'border-amber-500 dark:border-amber-400'
+                                            : 'border-gray-300 dark:border-gray-600'
+                                    }`}
                                 >
                                     <option value="">Selecione...</option>
-                                    {getQualifiedMembers(role.required).map(m => (
+                                    {getQualifiedMembers(role.required, assignments[role.id]).map(m => (
                                         <option key={m.id} value={m.id}>
                                             {m.nome_completo}
                                         </option>
                                     ))}
                                 </select>
+                                {warnings.length > 0 && (
+                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                        Aviso: este irmão já está escalado como {warnings.join(', ')} neste dia. A seleção manual será mantida.
+                                    </p>
+                                )}
                             </div>
                         )
                     })}
@@ -277,7 +356,7 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
                 </button>
                 <button
                     onClick={handleSave}
-                    disabled={saving || loading || generating}
+                    disabled={!selectedDate || saving || loading || generating}
                     className="px-8 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 font-medium shadow-lg"
                 >
                     {saving ? 'Salvando...' : 'Salvar'}

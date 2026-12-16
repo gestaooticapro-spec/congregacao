@@ -139,10 +139,15 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
 
     const mapaConfig = territorio.mapa_config as import('@/components/territorios/EditorMapaGoogle').ConfiguracaoMapaGoogle | null
     const temMapaGoogle = Boolean(mapaConfig?.limite?.length)
-    const totalQuadras = temMapaGoogle && mapaConfig?.quadras?.length
-        ? mapaConfig.quadras.length
-        : Array.isArray(territorio.configuracao) ? territorio.configuracao.length : 0
-    const isComplete = visitas.length === totalQuadras && totalQuadras > 0
+    const quadrasCartao: { id: number }[] = Array.isArray(territorio.configuracao) ? territorio.configuracao : []
+    const quadrasMapa: { id: number }[] = temMapaGoogle && Array.isArray(mapaConfig?.quadras) ? mapaConfig.quadras : []
+    const quadrasObrigatorias = quadrasCartao.length > 0 ? quadrasCartao : quadrasMapa
+    const quadrasVisiveis = mostrarMapaGoogle && quadrasMapa.length > 0 ? quadrasMapa : quadrasObrigatorias
+    const totalQuadras = quadrasVisiveis.length
+    const visitasVisiveis = quadrasVisiveis.filter((quadra) => visitas.includes(quadra.id)).length
+    const isComplete =
+        quadrasObrigatorias.length > 0 &&
+        quadrasObrigatorias.every((quadra) => visitas.includes(quadra.id))
 
     // If no responsible, show assignment screen
     if (!territorio.responsavel_id) {
@@ -218,7 +223,7 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
                     </div>
                 </div>
                 <div className="text-sm font-medium">
-                    {visitas.length} / {totalQuadras}
+                    {visitasVisiveis} / {totalQuadras}
                 </div>
             </div>
 

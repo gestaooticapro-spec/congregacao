@@ -338,7 +338,7 @@ export default function EscalaEditorPage({ params }: { params: Promise<{ date: s
                                 </select>
                                 {warnings.length > 0 && (
                                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                                        Aviso: este irmão já está escalado como {warnings.join(', ')} neste dia. A seleção manual será mantida; revise se essa combinação é adequada.
+                                        Aviso: este irmão já está escalado como {warnings.join(', ')} neste dia. A seleção manual será mantida.
                                     </p>
                                 )}
                             </div>

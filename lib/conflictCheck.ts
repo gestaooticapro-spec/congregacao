@@ -20,6 +20,23 @@ const supportRoleLabels: Record<string, string> = {
     VIDEO: 'Vídeo',
 }
 
+function formatParteConflictLabel(nome: unknown): string {
+    const text = typeof nome === 'string' ? nome.trim() : ''
+    if (!text) return ''
+
+    const withDetails = text.match(/^(\d+)\.\s*[^()]*?(\(.+)$/)
+    if (withDetails) {
+        return `${withDetails[1]} ${withDetails[2].trim()}`
+    }
+
+    const numberedOnly = text.match(/^(\d+)\.\s*.+/)
+    if (numberedOnly) {
+        return numberedOnly[1]
+    }
+
+    return text
+}
+
 export async function checkConflicts(date: string, membroId: string, options: ConflictCheckOptions = {}): Promise<string[]> {
     const conflicts: string[] = []
 
@@ -51,8 +68,9 @@ export async function checkConflicts(date: string, membroId: string, options: Co
 
             const partes = (programacao.partes as any[]) || []
             partes.forEach((parte: any) => {
-                if (parte.membro_id === membroId) conflicts.push(`Parte: ${parte.nome}`)
-                if (parte.ajudante_id === membroId) conflicts.push(`Ajudante: ${parte.nome}`)
+                const parteLabel = formatParteConflictLabel(parte.nome)
+                if (parte.membro_id === membroId) conflicts.push(`Parte: ${parteLabel}`)
+                if (parte.ajudante_id === membroId) conflicts.push(`Ajudante: ${parteLabel}`)
             })
         }
 
@@ -93,5 +111,5 @@ export async function checkConflicts(date: string, membroId: string, options: Co
 }
 
 export function conflictMessage(memberName: string, conflicts: string[]): string {
-    return `Aviso: ${memberName} já está escalado como ${conflicts.join(', ')} para este dia. A nova designação será mantida; revise se essa combinação é adequada.`
+    return `Aviso: ${memberName} já está escalado como ${conflicts.join(', ')} neste dia. A seleção manual será mantida.`
 }

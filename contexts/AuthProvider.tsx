@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const syncIdRef = useRef(0)
     const rolesRef = useRef<PerfilAcesso[]>([])
     const pastoreioRef = useRef(false)
+    const resolvedUserIdRef = useRef<string | null>(null)
     const router = useRouter()
 
     useEffect(() => {
@@ -129,6 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(nextUser)
 
         if (!nextUser) {
+            resolvedUserIdRef.current = null
             setRoles([])
             setCanAccessPastoreio(false)
             setTerritoryOnly(false)
@@ -137,7 +139,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return
         }
 
-        setLoading(true)
+        const needsBlockingLoad = resolvedUserIdRef.current !== nextUser.id
+        if (needsBlockingLoad) {
+            setLoading(true)
+        }
 
         try {
             const fetchedAccess = await fetchRolesForUser(nextUser.id, syncId)
@@ -152,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             if (fetchedAccess === null) {
-                if (isBackgroundSync && hadRoles) {
+                if (isBackgroundSync && (hadRoles || resolvedUserIdRef.current === nextUser.id)) {
                     logAuth('Background sync failed, preserving existing roles', {
                         source,
                         syncId,
@@ -161,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     return
                 }
 
+                resolvedUserIdRef.current = null
                 setRoles([])
                 setCanAccessPastoreio(false)
                 setTerritoryOnly(false)
@@ -168,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 return
             }
 
+            resolvedUserIdRef.current = nextUser.id
             setRoles(prevRoles => {
                 const current = prevRoles.join('|')
                 const next = fetchedAccess.roles.join('|')
@@ -192,6 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const signOut = useCallback(async () => {
         logAuth('Sign out requested')
+        resolvedUserIdRef.current = null
         setSession(null)
         setUser(null)
         setRoles([])
@@ -254,6 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             })
 
             if (event === 'SIGNED_OUT') {
+                resolvedUserIdRef.current = null
                 setSession(null)
                 setUser(null)
                 setRoles([])

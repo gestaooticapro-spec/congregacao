@@ -1,9 +1,12 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useCallback, useRef } from 'react'
+import { toast } from 'react-hot-toast'
+import { WifiOff } from 'lucide-react'
 import { getTerritory, toggleVisita, closeTerritory, assignTerritory, releaseTerritory, toggleTerritorioPessoal } from '@/app/actions/territorios.actions'
 import MapaInterativo from '@/components/territorios/MapaInterativo'
 import MapaTerritorioGoogle from '@/components/territorios/MapaTerritorioGoogle'
+import ConfirmarPinDialog, { type PendingPin } from '@/components/territorios/ConfirmarPinDialog'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
 
@@ -22,7 +25,35 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
     const [loggedMember, setLoggedMember] = useState<{ id: string; nome: string } | null>(null)
     const [mostrarMapaGoogle, setMostrarMapaGoogle] = useState(false)
     const [mapaGoogleInicializado, setMapaGoogleInicializado] = useState(false)
+    const [pendingPin, setPendingPin] = useState<PendingPin | null>(null)
+    const [savingPin, setSavingPin] = useState(false)
+    const [pinError, setPinError] = useState<string | null>(null)
+    const [isOnline, setIsOnline] = useState(true)
+    const visitasRef = useRef<number[]>([])
+    const savingPinRef = useRef(false)
     const router = useRouter()
+
+    useEffect(() => {
+        visitasRef.current = visitas
+    }, [visitas])
+
+    useEffect(() => {
+        savingPinRef.current = savingPin
+    }, [savingPin])
+
+    useEffect(() => {
+        if (typeof navigator !== 'undefined') {
+            setIsOnline(navigator.onLine)
+        }
+        const handleOnline = () => setIsOnline(true)
+        const handleOffline = () => setIsOnline(false)
+        window.addEventListener('online', handleOnline)
+        window.addEventListener('offline', handleOffline)
+        return () => {
+            window.removeEventListener('online', handleOnline)
+            window.removeEventListener('offline', handleOffline)
+        }
+    }, [])
 
     useEffect(() => {
         loadTerritory()
@@ -74,20 +105,84 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
         setAssigning(false)
     }
 
-    const handleQuadraClick = async (quadraId: number) => {
-        // Optimistic update
-        const isVisited = visitas.includes(quadraId)
-        const newVisitas = isVisited
-            ? visitas.filter((v) => v !== quadraId)
-            : [...visitas, quadraId]
+    const handleQuadraClick = useCallback((quadraId: number) => {
+        if (savingPinRef.current) return
+        const isVisited = visitasRef.current.includes(quadraId)
+        setPinError(null)
+        setPendingPin({ quadraId, acao: isVisited ? 'remover' : 'colocar' })
+    }, [])
 
-        setVisitas(newVisitas)
+    const handleClosePinDialog = useCallback(() => {
+        if (savingPinRef.current) return
+        setPendingPin(null)
+        setPinError(null)
+    }, [])
 
-        const res = await toggleVisita(id, quadraId)
-        if (res.error) {
-            // Revert on error
-            setVisitas(visitas)
-            alert(res.error)
+    const handleConfirmPin = async () => {
+        if (!pendingPin || savingPin) return
+
+        const { quadraId, acao } = pendingPin
+        const marcar = acao === 'colocar'
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            const msg = marcar
+                ? `Sem conexão com a internet. O pin da quadra ${quadraId} não foi colocado. Verifique sua internet e tente novamente.`
+                : `Sem conexão com a internet. O pin da quadra ${quadraId} não foi removido. Verifique sua internet e tente novamente.`
+            setPinError(msg)
+            toast.error(msg, { duration: 5000 })
+            return
+        }
+
+        setSavingPin(true)
+        setPinError(null)
+
+        let timeoutId: ReturnType<typeof setTimeout> | undefined
+        try {
+            const timeoutPromise = new Promise<never>((_, reject) => {
+                timeoutId = setTimeout(() => reject(new Error('TIMEOUT')), 15000)
+            })
+
+            const res = await Promise.race([
+                toggleVisita(id, quadraId, marcar),
+                timeoutPromise,
+            ])
+
+            if (res?.error) {
+                const msg = `O pin da quadra ${quadraId} não foi ${marcar ? 'colocado' : 'removido'}: ${res.error}`
+                setPinError(msg)
+                toast.error(msg, { duration: 5000 })
+                return
+            }
+
+            setVisitas((prev) =>
+                marcar
+                    ? (prev.includes(quadraId) ? prev : [...prev, quadraId])
+                    : prev.filter((v) => v !== quadraId)
+            )
+            setPendingPin(null)
+            setPinError(null)
+            toast.success(
+                marcar
+                    ? `Pin colocado na quadra ${quadraId}`
+                    : `Pin removido da quadra ${quadraId}`
+            )
+        } catch (err) {
+            const errMessage = err instanceof Error ? err.message : ''
+            const isNetworkError =
+                (typeof navigator !== 'undefined' && !navigator.onLine) ||
+                errMessage === 'TIMEOUT' ||
+                err instanceof TypeError ||
+                /fetch|network|connection|load failed/i.test(errMessage)
+
+            const msg = isNetworkError
+                ? `Falha na conexão com a internet. O pin da quadra ${quadraId} não foi ${marcar ? 'colocado' : 'removido'}. Verifique sua internet e tente novamente.`
+                : `Não foi possível salvar. O pin da quadra ${quadraId} não foi ${marcar ? 'colocado' : 'removido'}. Tente novamente.`
+
+            setPinError(msg)
+            toast.error(msg, { duration: 5000 })
+        } finally {
+            if (timeoutId !== undefined) clearTimeout(timeoutId)
+            setSavingPin(false)
         }
     }
 
@@ -244,6 +339,16 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
                 </span>
             </button>
 
+            {!isOnline && (
+                <div
+                    role="status"
+                    className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+                >
+                    <WifiOff className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>Sem conexão com a internet. Não será possível colocar ou remover pins até a conexão voltar.</span>
+                </div>
+            )}
+
             <div className="mb-6">
                 {temMapaGoogle && (
                     <div className="mb-3 flex justify-end">
@@ -304,6 +409,14 @@ export default function TerritorioPage({ params }: { params: Promise<{ id: strin
                     </button>
                 </div>
             )}
+
+            <ConfirmarPinDialog
+                pendingPin={pendingPin}
+                saving={savingPin}
+                error={pinError}
+                onConfirm={handleConfirmPin}
+                onClose={handleClosePinDialog}
+            />
         </div>
     )
 }

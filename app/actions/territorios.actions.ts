@@ -152,39 +152,54 @@ export async function getTerritory(id: string) {
     }
 }
 
-export async function toggleVisita(territorioId: string, quadraId: number) {
+export async function toggleVisita(territorioId: string, quadraId: number, marcar?: boolean) {
     const supabase = await createClient()
 
     // Check if it exists
-    const { data: existing } = await supabase
+    const { data: existing, error: selectError } = await supabase
         .from('visitas_ativas')
         .select('id')
         .eq('territorio_id', territorioId)
         .eq('quadra_id', quadraId)
-        .single()
+        .maybeSingle()
 
-    if (existing) {
-        // Remove
-        const { error } = await supabase
+    if (selectError) {
+        console.error('Error checking visit:', selectError)
+        return { error: 'Erro ao consultar o status da quadra.' }
+    }
+
+    const shouldMark = typeof marcar === 'boolean' ? marcar : !existing
+
+    if (shouldMark) {
+        if (!existing) {
+            const { error: insertError } = await supabase
+                .from('visitas_ativas')
+                .insert({
+                    territorio_id: territorioId,
+                    quadra_id: quadraId,
+                })
+
+            if (insertError && insertError.code !== '23505') {
+                console.error('Error adding visit:', insertError)
+                return { error: 'Erro ao colocar o pin da quadra.' }
+            }
+        }
+    } else {
+        const { error: deleteError } = await supabase
             .from('visitas_ativas')
             .delete()
-            .eq('id', existing.id)
+            .eq('territorio_id', territorioId)
+            .eq('quadra_id', quadraId)
 
-        if (error) return { error: 'Erro ao remover visita' }
-    } else {
-        // Add
-        const { error } = await supabase
-            .from('visitas_ativas')
-            .insert({
-                territorio_id: territorioId,
-                quadra_id: quadraId,
-            })
-
-        if (error) return { error: 'Erro ao adicionar visita' }
+        if (deleteError) {
+            console.error('Error removing visit:', deleteError)
+            return { error: 'Erro ao remover o pin da quadra.' }
+        }
     }
 
     revalidatePath(`/territorios/${territorioId}`)
-    return { success: true }
+    revalidatePath('/territorios')
+    return { success: true, visited: shouldMark }
 }
 
 export async function assignTerritory(territorioId: string, membroId: string) {

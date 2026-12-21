@@ -28,6 +28,7 @@ type DiscursoFora = Database['public']['Tables']['agenda_discursos_fora']['Row']
 
 import TemasPreparadosTab from './TemasPreparadosTab'
 import { confirmacaoDesignacaoHabilitada, textoLinkDesignacao } from '@/lib/confirmacaoDesignacao'
+import { buildDiscursoPresidenteMessage } from '@/lib/discursoPresidenteWhatsapp'
 
 type FiltroDiscursos = 'proximos' | 'tudo'
 
@@ -179,6 +180,7 @@ export default function DiscursosPage() {
 
 function DiscursosLocaisList({ discursos, onUpdate }: { discursos: DiscursoLocal[], onUpdate: () => void }) {
     const [confirmacaoHabilitada, setConfirmacaoHabilitada] = useState(true)
+    const [congregacaoLocal, setCongregacaoLocal] = useState('')
     const [showModal, setShowModal] = useState(false)
     const [saving, setSaving] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
@@ -223,6 +225,14 @@ function DiscursosLocaisList({ discursos, onUpdate }: { discursos: DiscursoLocal
 
     useEffect(() => {
         void confirmacaoDesignacaoHabilitada().then(setConfirmacaoHabilitada)
+        void supabase
+            .from('dados_congregacao')
+            .select('nome')
+            .eq('id', true)
+            .maybeSingle()
+            .then(({ data }) => {
+                if (data?.nome) setCongregacaoLocal(data.nome.trim())
+            })
     }, [])
 
     useEffect(() => {
@@ -493,15 +503,23 @@ function DiscursosLocaisList({ discursos, onUpdate }: { discursos: DiscursoLocal
 
             // 2. Construct message
             const oradorNome = discurso.orador_local ? discurso.orador_local.nome_completo : discurso.orador_visitante?.nome
-            const midiaTexto = discurso.tem_midia ? "O irmão terá imagens ou vídeos no discurso" : "O irmão não terá imagens nem vídeos no discurso"
+            let congregacao = discurso.orador_local ? congregacaoLocal : discurso.orador_visitante?.congregacao
+            if (discurso.orador_local && !congregacao) {
+                const { data: dadosCongregacao } = await supabase
+                    .from('dados_congregacao')
+                    .select('nome')
+                    .eq('id', true)
+                    .maybeSingle()
+                congregacao = dadosCongregacao?.nome?.trim() || ''
+            }
 
-            const message = `*Discurso Público - ${format(new Date(discurso.data + 'T00:00:00'), "dd/MM/yyyy", { locale: ptBR })}*
-            
-Orador: ${oradorNome}
-Tema: ${temaLinha(discurso.tema)}
-Cântico: ${discurso.cantico || 'A definir'}
-
-${midiaTexto}`
+            const message = buildDiscursoPresidenteMessage({
+                data: discurso.data,
+                cantico: discurso.cantico,
+                tema: discurso.tema,
+                oradorNome,
+                congregacao,
+            })
 
             // 3. Open WhatsApp
             const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`

@@ -50,7 +50,7 @@ export default function TabArranjos({ config, membros, updateConfig }: Props) {
                     <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                         <span className="text-lg">🐑</span> Pastoreios
                     </h2>
-                    <button onClick={() => updateConfig('pastoreios', [...config.pastoreios, { id: Date.now().toString(), membro_id: '', data: '', hora: '11:00', anciao_id: '', memo: '' }])} className="text-sm bg-blue-50 text-blue-600 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors">+ Adicionar</button>
+                    <button onClick={() => updateConfig('pastoreios', [...config.pastoreios, { id: Date.now().toString(), membro_id: '', membro2_id: '', data: '', hora: '11:00', anciao_id: '', memo: '' }])} className="text-sm bg-blue-50 text-blue-600 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors">+ Adicionar</button>
                 </div>
 
                 <div className="space-y-4">
@@ -58,9 +58,13 @@ export default function TabArranjos({ config, membros, updateConfig }: Props) {
                         <div key={pastoreio.id} className="p-4 border border-slate-200 dark:border-slate-700 rounded-lg space-y-3 relative">
                             <button onClick={() => updateConfig('pastoreios', config.pastoreios.filter((p: any) => p.id !== pastoreio.id))} className="absolute top-2 right-2 text-red-500 hover:bg-red-50 rounded p-1">✕</button>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pr-8">
                                 <select value={pastoreio.membro_id || ''} onChange={e => { const p = [...config.pastoreios]; p[idx] = { ...p[idx], membro_id: e.target.value }; updateConfig('pastoreios', p) }} className="p-2 text-sm border rounded-lg dark:bg-slate-800">
                                     <option value="">Irmão(ã) a visitar...</option>
+                                    {membros.map(m => <option key={m.id} value={m.id}>{m.nome_completo}</option>)}
+                                </select>
+                                <select value={pastoreio.membro2_id || ''} onChange={e => { const p = [...config.pastoreios]; p[idx] = { ...p[idx], membro2_id: e.target.value }; updateConfig('pastoreios', p) }} className="p-2 text-sm border rounded-lg dark:bg-slate-800">
+                                    <option value="">2º Irmão(ã) / Cônjuge (opcional)...</option>
                                     {membros.map(m => <option key={m.id} value={m.id}>{m.nome_completo}</option>)}
                                 </select>
                                 <select value={pastoreio.anciao_id || ''} onChange={e => { const p = [...config.pastoreios]; p[idx] = { ...p[idx], anciao_id: e.target.value }; updateConfig('pastoreios', p) }} className="p-2 text-sm border rounded-lg dark:bg-slate-800">

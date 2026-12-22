@@ -228,6 +228,8 @@ export default function VisitaRelatorioPage() {
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-0">
                                             {config.pastoreios.map((pastoreio: any, idx: number) => {
                                                 const membro = getMembro(pastoreio.membro_id)
+                                                const membro2 = pastoreio.membro2_id ? getMembro(pastoreio.membro2_id) : null
+                                                const nomesVisitados = [membro?.nome_completo, membro2?.nome_completo].filter(Boolean).join(' e ')
                                                 const anciao = getMembro(pastoreio.anciao_id)
                                                 return (
                                                     <div key={pastoreio.id} className="p-4 border-b md:border-b-0 md:border-r border-slate-300 last:border-b-0 last:border-r-0">
@@ -241,7 +243,7 @@ export default function VisitaRelatorioPage() {
                                                             {pastoreio.memo}
                                                         </div>
                                                         <div className="bg-[#e8f0fe] p-2 border border-slate-300 rounded">
-                                                            <div className="mb-2"><span className="font-bold block">Irmão(ã) ou Família:</span> {membro.nome_completo}</div>
+                                                            <div className="mb-2"><span className="font-bold block">Irmão(ã) ou Família:</span> {nomesVisitados}</div>
                                                             <div className="border-t border-blue-200 pt-2 mt-2"><span className="font-bold block">Ancião ou SM que me acompanhará:</span> {anciao.nome_completo?.split(' ')[0] || ''}</div>
                                                         </div>
                                                     </div>
